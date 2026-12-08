@@ -41,12 +41,31 @@ def _rate_limit_error() -> RateLimitError:
 
 
 def _quota_exhausted_error() -> RateLimitError:
-    """The shape OpenAI actually returns when the account is out of credits: still a
-    429, still a RateLimitError, but `insufficient_quota` rather than throttling."""
+    """The exact body the live API returns when the account is out of credits,
+    captured from a real call: still a 429 and still a RateLimitError, but a billing
+    state rather than throttling. Note the body is FLAT (not nested under "error")
+    and `code` is `credit_balance_exhausted` while `type` is `insufficient_quota` --
+    an earlier version of this guard checked only a nested `error.code ==
+    "insufficient_quota"` and silently never fired."""
     return RateLimitError(
         "You have no credits remaining.",
         response=_response(429),
-        body={"error": {"code": "insufficient_quota", "type": "insufficient_quota"}},
+        body={
+            "message": "You have no credits remaining.",
+            "type": "insufficient_quota",
+            "param": None,
+            "code": "credit_balance_exhausted",
+        },
+    )
+
+
+def _quota_exhausted_error_nested() -> RateLimitError:
+    """The same condition as _quota_exhausted_error, in the nested shape some SDK
+    paths produce. Both must be recognised."""
+    return RateLimitError(
+        "You exceeded your current quota.",
+        response=_response(429),
+        body={"error": {"type": "insufficient_quota", "code": "insufficient_quota"}},
     )
 
 
@@ -152,6 +171,27 @@ def test_an_exhausted_quota_is_raised_immediately_without_burning_retries():
             _embed_batch_with_retry(_FakeClient(embeddings), ["one"], "model")
 
     assert embeddings.call_count == 1
+
+
+def test_an_exhausted_quota_is_recognised_in_the_nested_body_shape_too():
+    embeddings = _FakeEmbeddings(errors=[_quota_exhausted_error_nested()])
+
+    with patch("creditsense.rag.embed.time.sleep"):
+        with pytest.raises(RateLimitError, match="current quota"):
+            _embed_batch_with_retry(_FakeClient(embeddings), ["one"], "model")
+
+    assert embeddings.call_count == 1
+
+
+def test_plain_throttling_is_still_retried_not_mistaken_for_a_billing_state():
+    """The guard must not over-match: a real "slow down" 429 carries no quota code
+    and has to keep its backoff, or transient throttling becomes a hard failure."""
+    embeddings = _FakeEmbeddings(errors=[_rate_limit_error(), None])
+
+    with patch("creditsense.rag.embed.time.sleep"):
+        _embed_batch_with_retry(_FakeClient(embeddings), ["one"], "model")
+
+    assert embeddings.call_count == 2
 
 
 def test_exhausting_every_retry_raises_a_runtime_error():

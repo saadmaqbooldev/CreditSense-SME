@@ -23,6 +23,10 @@ DEFAULT_CACHE_PATH = Path("src/creditsense/data/raw_corpus/.embedding_cache.json
 MAX_BATCH_SIZE = 128
 MAX_RETRIES = 5
 INITIAL_BACKOFF_SECONDS = 1.0
+# Billing states that arrive as a 429 but will never clear on a retry. Verified
+# against the live API, which returns code="credit_balance_exhausted" with
+# type="insufficient_quota" -- the two are not interchangeable, so match on either.
+_QUOTA_CODES = frozenset({"insufficient_quota", "credit_balance_exhausted"})
 
 _client: OpenAI | None = None
 
@@ -71,14 +75,17 @@ def _is_quota_exhausted(exc: RateLimitError) -> bool:
     act on anyway. Same principle as agents/risk_scoring.py retrying 5xx but never
     4xx: a retry is only honest when the next attempt could plausibly succeed.
     """
-    if getattr(exc, "code", None) == "insufficient_quota":
+    if getattr(exc, "code", None) in _QUOTA_CODES:
         return True
     body = getattr(exc, "body", None)
-    if isinstance(body, dict):
-        error = body.get("error")
-        if isinstance(error, dict) and (
-            error.get("code") == "insufficient_quota"
-            or error.get("type") == "insufficient_quota"
+    if not isinstance(body, dict):
+        return False
+    # The live API returns a flat body -- {"type": "insufficient_quota", "code":
+    # "credit_balance_exhausted", ...} -- while some SDK paths nest the same payload
+    # under "error". Check both rather than betting on one shape.
+    for payload in (body, body.get("error")):
+        if isinstance(payload, dict) and (
+            payload.get("code") in _QUOTA_CODES or payload.get("type") in _QUOTA_CODES
         ):
             return True
     return False
