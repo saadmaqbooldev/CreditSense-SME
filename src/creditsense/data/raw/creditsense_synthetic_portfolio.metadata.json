@@ -1,7 +1,7 @@
 {
   "dataset_name": "CreditSense synthetic SME portfolio",
   "dataset_version": "1.1.0",
-  "created_date": "2026-09-16",
+  "created_date": "2026-11-30",
   "row_count": 50000,
   "column_count": 43,
   "random_seed": 42,

@@ -115,6 +115,13 @@ def run_underwriting(
             advisory_count=sum(
                 1 for f in (compliance_report.flags if compliance_report else []) if f.severity == "ADVISORY"
             ),
+            # Without this the live trace cannot tell "checked, nothing wrong" apart
+            # from "could not be checked" -- both arrive as 0 breaches, 0 advisories
+            # and render as a green tick, which is exactly the "an unverified check
+            # must never look like a passed check" rule in FRONTEND_REQUIREMENTS.md.
+            insufficient_data=(
+                compliance_report.insufficient_data if compliance_report else False
+            ),
         )
 
         stage_started = time.monotonic()

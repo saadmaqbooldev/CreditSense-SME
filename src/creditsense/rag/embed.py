@@ -64,6 +64,26 @@ class EmbeddingCache:
             f.write(json.dumps({"key": key, "embedding": embedding}) + "\n")
 
 
+def _is_quota_exhausted(exc: RateLimitError) -> bool:
+    """A 429 means two very different things. "Slow down" is transient and worth a
+    backoff; "you have no credits remaining" is a billing state that will still be
+    true five attempts later, so retrying it only delays an error the operator has to
+    act on anyway. Same principle as agents/risk_scoring.py retrying 5xx but never
+    4xx: a retry is only honest when the next attempt could plausibly succeed.
+    """
+    if getattr(exc, "code", None) == "insufficient_quota":
+        return True
+    body = getattr(exc, "body", None)
+    if isinstance(body, dict):
+        error = body.get("error")
+        if isinstance(error, dict) and (
+            error.get("code") == "insufficient_quota"
+            or error.get("type") == "insufficient_quota"
+        ):
+            return True
+    return False
+
+
 def _embed_batch_with_retry(
     client: OpenAI, texts: list[str], model: str
 ) -> list[list[float]]:
@@ -74,6 +94,8 @@ def _embed_batch_with_retry(
             response = client.embeddings.create(model=model, input=texts)
             return [item.embedding for item in response.data]
         except RateLimitError as exc:
+            if _is_quota_exhausted(exc):
+                raise
             last_error = exc
         except APIStatusError as exc:
             if exc.status_code < 500:

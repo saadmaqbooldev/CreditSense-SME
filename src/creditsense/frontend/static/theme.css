@@ -423,6 +423,10 @@ textarea:focus-visible, [tabindex]:focus-visible, summary:focus-visible {
 .stage-complete .stage-icon { color: #03301f; border-color: transparent; background: var(--ok-fg); }
 .stage-failed { border-color: rgba(244, 63, 94, .5); background: rgba(244, 63, 94, .1); }
 .stage-failed .stage-icon { color: #3d0713; border-color: transparent; background: var(--bad-fg); }
+/* Ran, but could not confirm its result -- amber, matching the escalation styling,
+   so it never reads as the green "done" tick. */
+.stage-unverified { border-color: rgba(245, 158, 11, .5); background: var(--warn-bg); }
+.stage-unverified .stage-icon { color: #3a2503; border-color: transparent; background: var(--warn-fg); font-weight: 800; }
 
 @keyframes spin  { to { transform: rotate(360deg); } }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }

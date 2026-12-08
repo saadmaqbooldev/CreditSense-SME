@@ -120,11 +120,41 @@ def test_on_stage_callback_fires_once_per_stage_in_order():
     assert [e[0] for e in events] == ["analyze", "score", "check", "decide"]
     assert events[0][1] == {"unresolved_fields": 0}
     assert events[1][1] == {"default_probability": 0.05}
-    assert events[2][1] == {"breach_count": 0, "advisory_count": 0}
+    assert events[2][1] == {
+        "breach_count": 0,
+        "advisory_count": 0,
+        "insufficient_data": False,
+    }
     assert events[3][1] == {"decision": "APPROVE"}
     # The callback fields match what actually got logged/returned -- e.g. the decision
     # in the "decide" event is the real outcome, not a placeholder.
     assert decision.decision == "APPROVE"
+
+
+def test_check_stage_event_reports_insufficient_data_so_the_trace_cannot_show_a_green_tick():
+    """An unverified compliance check must never look like a passed one. A report with
+    insufficient_data=True carries zero breaches and zero advisories, exactly like a
+    clean pass, so the stage event has to carry the flag itself -- otherwise the live
+    SSE trace renders "0 breach(es), 0 advisory" with a green tick for a check that
+    never actually completed (FRONTEND_REQUIREMENTS.md: "An unverified check must
+    never look like a passed check.")."""
+    events: list[tuple[str, dict]] = []
+    unverified = ComplianceReport(flags=[], checks_performed=[], insufficient_data=True)
+
+    with patch("creditsense.agents.financial_analyst.analyze", return_value=_parsed()), \
+         patch("creditsense.agents.risk_scoring.score", return_value=_risk()), \
+         patch("creditsense.agents.compliance.check", return_value=unverified), \
+         patch("creditsense.agents.supervisor.decide", return_value=_final_decision()):
+        run_underwriting(
+            _application(), _caller_session(),
+            on_stage=lambda stage, fields: events.append((stage, dict(fields))),
+        )
+
+    check_event = next(fields for stage, fields in events if stage == "check")
+    assert check_event["insufficient_data"] is True
+    # The counts alone are indistinguishable from a clean pass -- that is the point.
+    assert check_event["breach_count"] == 0
+    assert check_event["advisory_count"] == 0
 
 
 def test_parsed_financials_are_attached_to_the_final_decision():

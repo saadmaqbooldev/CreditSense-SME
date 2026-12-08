@@ -40,6 +40,16 @@ def _rate_limit_error() -> RateLimitError:
     return RateLimitError("slow down", response=_response(429), body=None)
 
 
+def _quota_exhausted_error() -> RateLimitError:
+    """The shape OpenAI actually returns when the account is out of credits: still a
+    429, still a RateLimitError, but `insufficient_quota` rather than throttling."""
+    return RateLimitError(
+        "You have no credits remaining.",
+        response=_response(429),
+        body={"error": {"code": "insufficient_quota", "type": "insufficient_quota"}},
+    )
+
+
 class _FakeEmbeddings:
     def __init__(self, *, results=None, errors=None):
         self._results = results
@@ -125,6 +135,20 @@ def test_a_4xx_is_raised_immediately_without_burning_retries():
 
     with patch("creditsense.rag.embed.time.sleep"):
         with pytest.raises(APIStatusError):
+            _embed_batch_with_retry(_FakeClient(embeddings), ["one"], "model")
+
+    assert embeddings.call_count == 1
+
+
+def test_an_exhausted_quota_is_raised_immediately_without_burning_retries():
+    """A 429 for "out of credits" is a billing state, not throttling -- it will still
+    be true five backoffs later. Retrying it buries the one line the operator needs
+    ("add credits") under a generic "failed after 5 attempts" and delays it by the
+    full backoff ladder."""
+    embeddings = _FakeEmbeddings(errors=[_quota_exhausted_error()])
+
+    with patch("creditsense.rag.embed.time.sleep"):
+        with pytest.raises(RateLimitError, match="no credits remaining"):
             _embed_batch_with_retry(_FakeClient(embeddings), ["one"], "model")
 
     assert embeddings.call_count == 1

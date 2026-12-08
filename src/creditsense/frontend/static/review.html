@@ -66,6 +66,10 @@ const STAGE_STATE = {
   running:  { icon: "◐", word: "Running" },
   complete: { icon: "✓", word: "Done" },
   failed:   { icon: "✕", word: "Failed" },
+  // A stage that ran but could not confirm its result. Deliberately NOT "complete":
+  // compliance returning insufficient_data means "couldn't verify", and rendering
+  // that as a green tick would read as "no problems found".
+  unverified: { icon: "!", word: "Couldn't verify" },
 };
 
 function stageCard(stage, state, meta) {
@@ -90,7 +94,11 @@ function renderTrace(container, stageStates) {
 function stageSummary(stage, fields) {
   if (stage === "analyze") return `${fields.unresolved_fields || 0} unresolved field(s)`;
   if (stage === "score") return fields.default_probability != null ? `Default probability ${(fields.default_probability * 100).toFixed(1)}%` : "Unavailable -- escalating";
-  if (stage === "check") return `${fields.breach_count || 0} breach(es), ${fields.advisory_count || 0} advisory`;
+  if (stage === "check") {
+    return fields.insufficient_data
+      ? "Couldn't verify — treated as unresolved, not as a clean pass"
+      : `${fields.breach_count || 0} breach(es), ${fields.advisory_count || 0} advisory`;
+  }
   if (stage === "decide") return `Verdict: ${fields.decision}`;
   return "";
 }
@@ -242,10 +250,12 @@ function inferStageStatesFromDecision(decision) {
     ? { state: "complete", meta: { summary: stageSummary("score", { default_probability: decision.risk.default_probability }) } }
     : { state: "failed", meta: { summary: "Did not complete -- ML service unavailable or data incomplete" } };
   states.check = decision.compliance
-    ? { state: "complete", meta: { summary: stageSummary("check", {
-        breach_count: decision.compliance.flags.filter((f) => f.severity === "BREACH").length,
-        advisory_count: decision.compliance.flags.filter((f) => f.severity === "ADVISORY").length,
-      }) } }
+    ? { state: decision.compliance.insufficient_data ? "unverified" : "complete",
+        meta: { summary: stageSummary("check", {
+          breach_count: decision.compliance.flags.filter((f) => f.severity === "BREACH").length,
+          advisory_count: decision.compliance.flags.filter((f) => f.severity === "ADVISORY").length,
+          insufficient_data: decision.compliance.insufficient_data,
+        }) } }
     : { state: "pending", meta: { summary: "Skipped -- risk score unavailable" } };
   states.decide = { state: "complete", meta: { summary: stageSummary("decide", { decision: decision.decision }) } };
   return states;
@@ -421,6 +431,8 @@ async function runLive() {
       scoreFailed = true;
     } else if (data.stage === "check" && scoreFailed) {
       state = "pending";
+    } else if (data.stage === "check" && data.insufficient_data) {
+      state = "unverified";
     }
     stageStates[data.stage] = {
       state,
