@@ -103,6 +103,15 @@ function stageSummary(stage, fields) {
   return "";
 }
 
+// The heading states the MODEL's own call on this applicant, which is not the same
+// thing as the final verdict -- compliance can decline an applicant the model would
+// pass, and a probability inside the escalation band goes to a human either way. The
+// supervisor's verdict stays in the verdict card above this one.
+function riskCardTitle(risk) {
+  if (!risk) return "Not Approved";
+  return risk.default_probability <= risk.decision_cutoff ? "Approved" : "Not Approved";
+}
+
 function riskGauge(risk) {
   if (!risk) {
     return el("div", { class: "alert alert-warn" },
@@ -296,7 +305,11 @@ function renderDecision(decision, stageStates) {
 
   const right = el("div", { class: "stack" },
     verdictCard(decision),
-    card("Risk", riskGauge(decision.risk), "lift"),
+    card(
+      riskCardTitle(decision.risk),
+      riskGauge(decision.risk),
+      `lift ${riskCardTitle(decision.risk) === "Approved" ? "risk-approved" : "risk-declined"}`,
+    ),
     card("Compliance", complianceBlock(decision.compliance), "lift"),
     decisionIdParam ? el("div", { class: "card card-pad", style: "display:flex;gap:.5rem" },
       el("button", { id: "accept-btn", class: "btn btn-ok", style: "flex:1" },

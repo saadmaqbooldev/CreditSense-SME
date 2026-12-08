@@ -423,6 +423,13 @@ textarea:focus-visible, [tabindex]:focus-visible, summary:focus-visible {
 .stage-complete .stage-icon { color: #03301f; border-color: transparent; background: var(--ok-fg); }
 .stage-failed { border-color: rgba(244, 63, 94, .5); background: rgba(244, 63, 94, .1); }
 .stage-failed .stage-icon { color: #3d0713; border-color: transparent; background: var(--bad-fg); }
+/* The risk card's heading states the model's own call. Colour it so the answer is
+   readable at a glance, and tint the leading dot to match. */
+.risk-approved .card-hd .h2 { color: var(--ok-fg); }
+.risk-approved .card-hd .dot { background: var(--ok-fg); box-shadow: 0 0 10px var(--ok); }
+.risk-declined .card-hd .h2 { color: var(--bad-fg); }
+.risk-declined .card-hd .dot { background: var(--bad-fg); box-shadow: 0 0 10px var(--bad); }
+
 /* Ran, but could not confirm its result -- amber, matching the escalation styling,
    so it never reads as the green "done" tick. */
 .stage-unverified { border-color: rgba(245, 158, 11, .5); background: var(--warn-bg); }
